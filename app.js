@@ -62,10 +62,12 @@ async function start() {
     try { await openBuffer(f, f.name, false); newEntry(); } catch (e) { alert(e.message); }
   };
   const buttons = [];
-  if (last) buttons.push(['Mit letzter Datei weiter', async () => { await openBuffer(last.blob, last.name, last.unsaved); newEntry(); }, true]);
-  buttons.push(['Excel aus iCloud öffnen', pick]);
+  const useStored = async () => { await openBuffer(last.blob, last.name, last.unsaved); newEntry(); };
+  if (last && last.unsaved) buttons.push(['Mit ungesicherten Einträgen weiter', useStored], ['Excel neu aus iCloud laden', pick, true]);
+  else if (last) buttons.push(['Mit letzter Datei weiter', pick]);
+  else buttons.push(['Excel aus iCloud öffnen', pick]);
   screen(`<div class="hero"><img src="icon-512.png" alt=""><h1>Rechnungsgenerator</h1><p class="sub">Deine Dateien bleiben auf dem iPhone.</p></div>
-    ${last ? `<div class="card"><div class="l">Zuletzt geöffnet</div><b>${h(last.name)}</b><div class="hint">${last.unsaved ? '⚠️ Noch nicht gesichert' : 'Hast du sie seitdem am Mac geändert, lade sie neu.'}</div></div>` : ''}`, buttons);
+    ${last ? `<div class="card"><div class="l">Zuletzt geöffnet</div><b>${h(last.name)}</b><div class="hint">${last.unsaved ? '⚠️ Noch nicht in iCloud gesichert' : 'Tippe die Datei an, dann ist sie auf dem neuesten Stand.'}</div></div>` : ''}`, buttons);
 }
 
 // ---------- Neuer Eintrag ----------
@@ -80,7 +82,13 @@ function defaultsFor(f) {
   f.beginn = new Date(d.getFullYear(), d.getMonth(), d.getDate(), b.getHours(), b.getMinutes());
   f.dauer = ref.stunden; f.ende = new Date(f.beginn.getTime() + ref.stunden * 36e5);
 }
+// Gespeicherte Kundendaten; fehlt Straße/PLZ/Ort, werden die Felder abgefragt
+const known = (name) => customers(S.wb).find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+const needsAddress = (name) => { const c = known(name); return !!name.trim() && !(c && c.strasse && c.plz && c.ort); };
+const addressOf = (name) => { const c = known(name) || {}; return { kurz: c.kurz || '', strasse: c.strasse || '', plz: c.plz || '', ort: c.ort || '', mail: '' }; };
+
 function setKunde(f, kunde) {
+  if (f.adresseFuer !== kunde) { f.adresse = addressOf(kunde); f.adresseFuer = kunde; }
   f.kunde = kunde;
   const own = entries(S.wb).filter((e) => e.kunde === kunde);
   f.objekt = own.length ? mostFrequent(own.map((e) => e.objekt)) : '';
@@ -108,17 +116,22 @@ function step1() {
   const own = all.filter((e) => e.kunde === f.kunde);
   const kChips = unique([...recent(all, 'kunde'), f.kunde]);
   const oChips = unique([f.objekt, ...recent(own, 'objekt'), ...recent(all, 'objekt')]).slice(0, 4);
+  const label = (id, text) => `<div class="l lr"><span>${text}</span><button class="pen" data-edit="${id}" aria-label="${text} bearbeiten">✎</button></div>`;
   const nrChips = unique([nextNr(S.wb, f.kunde, f.beginn.getFullYear()), ...kunden.filter((k) => k !== f.kunde && all.some((e) => e.kunde === k)).map((k) => nextNr(S.wb, k, f.beginn.getFullYear()))]).slice(0, 3);
   const lastList = (key) => h(all.slice(-3).reverse().map((e) => e[key]).join(' · ') || '–');
   const select = (id, list) => `<select id="${id}"><option value="">Alle anzeigen …</option>${list.map((x) => `<option>${h(x)}</option>`).join('')}</select>`;
   screen(`<h1>Neue Rechnung</h1><p class="sub">Wird Zeile ${freeRow(S.wb)} in „Übersicht“</p>
-    <div class="card"><div class="l">Re.NR</div><input id="nr" class="big" value="${h(f.nr)}" autocapitalize="characters" autocorrect="off">
+    <div class="card">${label('nr', 'Re.NR')}<input id="nr" class="big" value="${h(f.nr)}" autocapitalize="characters" autocorrect="off">
       <div class="hint">Letzte 3: ${lastList('nr')}</div>${chips('nr', nrChips, f.nr)}</div>
-    <div class="card"><div class="l">Kunde</div><div class="val">${h(f.kunde)}</div>${chips('kunde', kChips, f.kunde)}${select('kundeAll', kunden)}<div class="hint">Letzte 3: ${lastList('kunde')}</div></div>
-    <div class="card"><div class="l">Objekt</div><input id="objekt" class="big" value="${h(f.objekt)}" placeholder="Objekt eintippen">${chips('objekt', oChips, f.objekt)}${select('objektAll', objekte)}<div class="hint">Letzte 3: ${lastList('objekt')}</div></div>`,
+    <div class="card">${label('kunde', 'Kunde')}<input id="kunde" class="big" value="${h(f.kunde)}" placeholder="Kunde eintippen">${chips('kunde', kChips, f.kunde)}<div id="adr" ${needsAddress(f.kunde) ? '' : 'hidden'}><div class="l adrt">Rechnungsadresse</div>${[['strasse', 'Straße und Hausnummer'], ['plz', 'PLZ'], ['ort', 'Ort'], ['mail', 'Mail für Rechnungen (optional)'], ['kurz', 'Kürzel für Re.NR, z. B. FS (optional)']].map(([k, t]) => `<input class="adr" data-a="${k}" value="${h(f.adresse[k])}" placeholder="${t}" aria-label="${t}"${k === 'plz' ? ' inputmode="numeric"' : ''}${k === 'mail' ? ' type="email" autocapitalize="off"' : ''}>`).join('')}</div>${select('kundeAll', kunden)}<div class="hint">Letzte 3: ${lastList('kunde')}</div></div>
+    <div class="card">${label('objekt', 'Objekt')}<input id="objekt" class="big" value="${h(f.objekt)}" placeholder="Objekt eintippen">${chips('objekt', oChips, f.objekt)}${select('objektAll', objekte)}<div class="hint">Letzte 3: ${lastList('objekt')}</div></div>`,
   [['Weiter', () => {
-    f.nr = f.nr.trim(); f.objekt = f.objekt.trim();
+    f.nr = f.nr.trim(); f.objekt = f.objekt.trim(); f.kunde = f.kunde.trim();
+    const same = (list, v) => list.find((x) => x.toLowerCase() === v.toLowerCase()) || v;
+    f.kunde = same(kunden, f.kunde); f.objekt = same(objekte, f.objekt);
     if (!f.nr || !f.kunde || !f.objekt) throw new Error('Bitte Re.NR, Kunde und Objekt ausfüllen.');
+    if (needsAddress(f.kunde) && !['strasse', 'plz', 'ort'].every((k) => String(f.adresse[k]).trim())) throw new Error('Bitte Straße, PLZ und Ort des Kunden eintragen.');
+    if (f.adresse.kurz) f.adresse.kurz = f.adresse.kurz.trim().toUpperCase();
     if (entries(S.wb).some((e) => e.nr === f.nr)) throw new Error(`Die Nummer ${f.nr} gibt es schon.`);
     step2();
   }]]);
@@ -126,6 +139,28 @@ function step1() {
   $('#nr').oninput = (e) => { f.nr = e.target.value; f.nrManual = true; };
   $('#objekt').onchange = (e) => { f.objekt = e.target.value.trim(); defaultsFor(f); };
   $('#objekt').oninput = (e) => { f.objekt = e.target.value; };
+  // Stift: Textfeld leeren ist nicht noetig, nur Cursor hinein
+  main.querySelectorAll('.pen').forEach((b) => (b.onclick = () => { const i = $('#' + b.dataset.edit); i.focus(); i.select(); }));
+  $('#kunde').oninput = (e) => { f.kunde = e.target.value; };
+  $('#kunde').onchange = (e) => {
+    const typed = e.target.value.trim();
+    if (!typed) return;
+    const objekt = f.objekt;
+    setKunde(f, kunden.find((k) => k.toLowerCase() === typed.toLowerCase()) || typed);
+    f.objekt = f.objekt || objekt;
+    e.target.value = f.kunde; $('#nr').value = f.nr; $('#objekt').value = f.objekt;
+    $('#adr').hidden = !needsAddress(f.kunde);
+    main.querySelectorAll('[data-k=kunde]').forEach((c) => c.classList.toggle('on', c.dataset.v === f.kunde));
+    main.querySelectorAll('.adr').forEach((i) => (i.value = f.adresse[i.dataset.a]));
+  };
+  main.querySelectorAll('.adr').forEach((i) => (i.oninput = () => {
+    f.adresse[i.dataset.a] = i.value;
+    // Kürzel bestimmt die Nummer eines neuen Kunden
+    if (i.dataset.a === 'kurz' && !f.nrManual && !entries(S.wb).some((e) => e.kunde === f.kunde)) {
+      f.nr = i.value.trim() ? `${f.beginn.getFullYear()}-${i.value.trim().toUpperCase()}-1` : nextNr(S.wb, f.kunde, f.beginn.getFullYear());
+      $('#nr').value = f.nr;
+    }
+  }));
   $('#kundeAll').onchange = (e) => { if (e.target.value) { setKunde(f, e.target.value); step1keep(); } };
   $('#objektAll').onchange = (e) => { if (e.target.value) { f.objekt = e.target.value; defaultsFor(f); step1keep(); } };
   main.querySelectorAll('.chip').forEach((c) => (c.onclick = () => {
@@ -223,21 +258,36 @@ async function preview() {
   const pdf = makePdf(inv);
   const rows = inv.items.map((e) => `<tr><td>${h(e.nr)}</td><td>${h(e.objekt)}</td><td>${dTime(e.beginn)}</td><td>${dTime(e.ende)}</td><td>${e.stunden.toLocaleString('de-DE')}</td><td class="r">${euro(e.betrag)}</td></tr>`).join('');
   screen(`<h1>${h(inv.titel)}</h1><p class="sub">Nummern stehen in „Rechnungen“, Spalte J</p>
+    ${inv.strasse && inv.ort ? '' : '<div class="card">⚠️ Zu diesem Kunden fehlt die Adresse. Trag sie im Blatt „Kunden“ ein und lade die Excel neu.</div>'}
     <div class="a4"><div class="between big2"><b>${h(inv.name)}</b><b>${h(inv.kopf)}</b></div><div class="from">${h(inv.absender)}</div>
     <div class="between"><div>${h(inv.kunde)}<br>${h(inv.strasse)}<br>${h(inv.plzOrt)}</div><div class="r">${inv.kontakt.map(h).join('<br>')}</div></div>
     <p class="r">Rechnungsdatum: ${dDate(inv.datum)}</p><p><b>Rechnung ${h(inv.titel)}</b><br>${h(inv.betreff)}</p>
     <table><tr><th>Pos.</th><th>Objekt</th><th>Beginn</th><th>Ende</th><th>Std.</th><th class="r">Betrag</th></tr>${rows}</table>
     <div class="between"><b>Gesamt</b><b>${inv.stunden.toLocaleString('de-DE')} Stunden</b><b>${euro(inv.summe)}</b></div>
     <p>${h(inv.steuer)}</p><p>Bitte überweisen Sie den Betrag in Höhe von ${euro(inv.summe)} innerhalb von 14 Tagen auf das folgende Konto:<br><b>${h(inv.iban)}</b></p><p>${h(inv.dank)}</p><p>Viele Grüße nach ${h(inv.ort)}<br><br>${h(inv.unterschrift)}</p></div>`,
-  [['Jetzt erstellen', async () => { if (await saveFile(pdf, inv.titel + '.pdf')) finished(inv); }]]);
+  [['Jetzt erstellen', async () => { if (await saveFile(pdf, inv.titel + '.pdf')) finished(inv, pdf); }]]);
   back('Auswahl', choose);
 }
 
-function finished(inv) {
+// Web-Apps dürfen bei einem Anhang den Empfänger nicht vorausfüllen: Adresse kopieren, PDF an Mail übergeben
+async function sendMail(inv, pdf) {
+  if (inv.mail && navigator.clipboard) navigator.clipboard.writeText(inv.mail).catch(() => {});
+  const subject = `Rechnung ${inv.titel}`;
+  const text = `Guten Tag,\n\nanbei die Rechnung ${inv.titel} über ${euro(inv.summe)}.\n\nViele Grüße\n${inv.name}`;
+  const file = new File([pdf], inv.titel + '.pdf', { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: subject, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  location.href = `mailto:${encodeURIComponent(inv.mail).replace('%40', '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+}
+
+function finished(inv, pdf) {
   screen(`<div class="ok">✓</div><h1 class="c">PDF erstellt</h1><p class="sub c">${h(inv.titel)}.pdf · ${euro(inv.summe)}</p>
-    <p class="hint c">Jetzt noch die Excel sichern, damit Eintrag und Spalte J in iCloud stehen.</p>`,
-  [['Nächste Rechnung', newEntry, true], ['Excel sichern', async () => { if (await saveExcel()) finished(inv); }]]);
-  if (!S.unsaved) main.querySelector('.hint').textContent = 'Excel ist gesichert.';
+    <div class="card"><div class="l">Mail an ${h(inv.kunde)}</div>${inv.mail
+    ? `<b>${h(inv.mail)}</b><div class="hint">Wird beim Versenden kopiert: „Mail“ wählen, ins Feld „An“ tippen, „Einsetzen“.</div>`
+    : '<div class="hint">⚠️ Im Blatt „Kunden“ steht keine Mail für Rechnungen.</div>'}</div>
+    <p class="hint c" id="xl">${S.unsaved ? 'Danach noch die Excel sichern, damit Eintrag und Spalte J in iCloud stehen.' : 'Excel ist gesichert.'}</p>`,
+  [['Per Mail versenden', () => sendMail(inv, pdf)], ['Excel sichern', async () => { if (await saveExcel()) finished(inv, pdf); }, true], ['Nächste Rechnung', newEntry, true]]);
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

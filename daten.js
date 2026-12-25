@@ -23,7 +23,8 @@ function customers(wb) {
   const list = [];
   for (let r = 3; r <= 200; r++) {
     const name = String(wb.get('Kunden', 'B' + r)).trim();
-    if (name && name !== 'Kunden') list.push({ name, kurz: String(wb.get('Kunden', 'C' + r)).trim(), strasse: String(wb.get('Kunden', 'D' + r)), plz: String(wb.get('Kunden', 'E' + r)), ort: String(wb.get('Kunden', 'F' + r)) });
+    if (name && name !== 'Kunden') list.push({ name, kurz: String(wb.get('Kunden', 'C' + r)).trim(), strasse: String(wb.get('Kunden', 'D' + r)), plz: String(wb.get('Kunden', 'E' + r)), ort: String(wb.get('Kunden', 'F' + r)),
+      mail: ['G', 'H', 'I'].map((c) => String(wb.get('Kunden', c + r)).trim()).find((v) => v.includes('@')) || '' });
   }
   return list;
 }
@@ -54,8 +55,36 @@ function freeRow(wb) {
   throw new Error('In „Übersicht“ ist keine Zeile mehr frei.');
 }
 
+// Neuen Begriff unter den letzten Eintrag einer Spalte setzen, falls er noch fehlt
+function addToList(wb, sheet, col, first, value) {
+  let last = first - 1;
+  for (let r = first; r <= 500; r++) {
+    const v = String(wb.get(sheet, col + r)).trim();
+    if (v.toLowerCase() === value.toLowerCase()) return r;
+    if (v) last = r;
+  }
+  const cell = wb.ensure(sheet, col + (last + 1)), above = wb.cell(sheet, col + last);
+  if (!cell.getAttribute('s') && above && above.getAttribute('s')) cell.setAttribute('s', above.getAttribute('s'));
+  wb.set(sheet, col + (last + 1), value);
+  return last + 1;
+}
+
+// Blatt „Kunden“: C Kurz, D Straße, E PLZ, F Ort, G Mail
+function saveCustomer(wb, name, a = {}) {
+  const r = addToList(wb, 'Kunden', 'B', 3, name);
+  [['C', a.kurz], ['D', a.strasse], ['E', a.plz], ['F', a.ort], ['G', a.mail]].forEach(([col, v]) => {
+    v = String(v || '').trim();
+    if (!v || String(wb.get('Kunden', col + r)).trim()) return;
+    const cell = wb.ensure('Kunden', col + r), above = wb.cell('Kunden', col + (r - 1));
+    if (!cell.getAttribute('s') && above && above.getAttribute('s')) cell.setAttribute('s', above.getAttribute('s'));
+    wb.set('Kunden', col + r, col === 'E' && /^[1-9]\d{4}$/.test(v) ? Number(v) : v);
+  });
+}
+
 function addEntry(wb, e) {
   if (entries(wb).some((x) => x.nr === e.nr)) throw new Error(`Die Nummer ${e.nr} gibt es schon.`);
+  saveCustomer(wb, e.kunde, e.adresse);
+  addToList(wb, 'Objekte', 'C', 3, e.objekt);
   const r = freeRow(wb), k = customers(wb).find((c) => c.name === e.kunde) || {};
   // Format der Zeile darueber uebernehmen, falls Zellen noch keins haben
   for (const c of 'ABCDEFGHIJMNOPQX') {
@@ -102,7 +131,7 @@ function buildInvoice(wb, nrs, today) {
   return {
     titel: invoiceTitle(items.map((e) => e.nr)), datum, items,
     stunden: round2(items.reduce((s, e) => s + e.stunden, 0)), summe: round2(items.reduce((s, e) => s + e.betrag, 0)),
-    kunde: k.name || items[0].kunde, strasse: k.strasse, plzOrt: `${k.plz} ${k.ort}`.trim(), ort: k.ort,
+    kunde: k.name || items[0].kunde, mail: k.mail || '', strasse: k.strasse, plzOrt: `${k.plz} ${k.ort}`.trim(), ort: k.ort,
     name: t('B2'), kopf: t('F2') || 'RECHNUNG', absender: t('B5'), kontakt: ['F8', 'F9', 'F10', 'F11'].map(t),
     betreff: t('B15'), steuer: t('B52'), iban: t('B58'), dank: t('B60'), unterschrift: t('B65'),
   };
