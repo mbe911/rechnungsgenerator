@@ -81,30 +81,84 @@ function saveCustomer(wb, name, a = {}) {
   });
 }
 
-function addEntry(wb, e) {
-  if (entries(wb).some((x) => x.nr === e.nr)) throw new Error(`Die Nummer ${e.nr} gibt es schon.`);
+// Formelergebnisse einer Zeile neu berechnen (fuer die Vorschau ohne Excel)
+function calcRow(wb, r) {
+  const g = (c) => num(wb.get(OV, c + r));
+  const dauer = g('E') - g('D'), soza = g('V') * g('W');
+  const gesamt = round2(g('G') * dauer * 24 + soza), jkm = round2(g('I') * 0.3), kosten = round2(jkm + g('K') + g('L'));
+  const name = String(wb.get(OV, 'B' + r)), k = customers(wb).find((c) => c.name === name) || {};
+  wb.formula(OV, 'F' + r, `E${r}-D${r}`, dauer);
+  wb.formula(OV, 'H' + r, `G${r}*F${r}*24+(V${r}*W${r})`, gesamt);
+  wb.formula(OV, 'J' + r, `I${r}*0.3`, jkm);
+  wb.formula(OV, 'M' + r, `L${r}+K${r}+J${r}`, kosten);
+  wb.formula(OV, 'N' + r, `H${r}-M${r}`, round2(gesamt - kosten));
+  [['O', 3, k.strasse], ['P', 4, k.plz], ['Q', 5, k.ort]].forEach(([c, i, v]) => wb.formula(OV, c + r, `VLOOKUP($B${r},Kunden!$B:$G,${i},FALSE)`, v || ''));
+  wb.formula(OV, 'X' + r, `W${r}*V${r}`, soza);
+}
+
+function writeRow(wb, r, e) {
   saveCustomer(wb, e.kunde, e.adresse);
   addToList(wb, 'Objekte', 'C', 3, e.objekt);
-  const r = freeRow(wb), k = customers(wb).find((c) => c.name === e.kunde) || {};
+  wb.set(OV, 'A' + r, e.nr); wb.set(OV, 'B' + r, e.kunde); wb.set(OV, 'C' + r, e.objekt);
+  wb.set(OV, 'D' + r, toSerial(e.beginn)); wb.set(OV, 'E' + r, toSerial(e.ende)); wb.set(OV, 'G' + r, e.lohn); wb.set(OV, 'I' + r, e.km);
+  calcRow(wb, r);
+}
+
+const duplicate = (wb, nr, row) => entries(wb).some((x) => x.nr === nr && x.row !== row);
+
+function addEntry(wb, e) {
+  if (duplicate(wb, e.nr)) throw new Error(`Die Nummer ${e.nr} gibt es schon.`);
+  const r = freeRow(wb);
   // Format der Zeile darueber uebernehmen, falls Zellen noch keins haben
   for (const c of 'ABCDEFGHIJMNOPQX') {
     const cell = wb.ensure(OV, c + r), above = wb.cell(OV, c + (r - 1));
     if (!cell.getAttribute('s') && above && above.getAttribute('s')) cell.setAttribute('s', above.getAttribute('s'));
   }
-  const beginn = toSerial(e.beginn), ende = toSerial(e.ende);
-  wb.set(OV, 'A' + r, e.nr); wb.set(OV, 'B' + r, e.kunde); wb.set(OV, 'C' + r, e.objekt);
-  wb.set(OV, 'D' + r, beginn); wb.set(OV, 'E' + r, ende); wb.set(OV, 'G' + r, e.lohn); wb.set(OV, 'I' + r, e.km);
-  const soza = num(wb.get(OV, 'V' + r)) * num(wb.get(OV, 'W' + r));
-  const gesamt = round2(e.lohn * (ende - beginn) * 24 + soza);
-  const kosten = round2(e.km * 0.3 + num(wb.get(OV, 'K' + r)) + num(wb.get(OV, 'L' + r)));
-  wb.formula(OV, 'F' + r, `E${r}-D${r}`, ende - beginn);
-  wb.formula(OV, 'H' + r, `G${r}*F${r}*24+(V${r}*W${r})`, gesamt);
-  wb.formula(OV, 'J' + r, `I${r}*0.3`, round2(e.km * 0.3));
-  wb.formula(OV, 'M' + r, `L${r}+K${r}+J${r}`, kosten);
-  wb.formula(OV, 'N' + r, `H${r}-M${r}`, round2(gesamt - kosten));
-  [['O', 3, k.strasse], ['P', 4, k.plz], ['Q', 5, k.ort]].forEach(([c, i, v]) => wb.formula(OV, c + r, `VLOOKUP($B${r},Kunden!$B:$G,${i},FALSE)`, v || ''));
-  wb.formula(OV, 'X' + r, `W${r}*V${r}`, soza);
+  writeRow(wb, r, e);
   return r;
+}
+
+// Auswahl in „Rechnungen“ J8:J38 anpassen (umbenannte oder geloeschte Nummer)
+function replaceSelected(wb, nr, neu) {
+  const list = [];
+  for (let i = 8; i <= 38; i++) list.push(String(wb.get(RE, 'J' + i)));
+  if (!list.includes(nr)) return;
+  const next = list.map((x) => (x === nr ? neu : x)).filter(Boolean);
+  for (let i = 0; i < 31; i++) wb.set(RE, 'J' + (8 + i), next[i] || null);
+}
+
+// Zeile pruefen: steht dort noch der erwartete Eintrag?
+function checkRow(wb, row, nr) {
+  if (String(wb.get(OV, 'A' + row)).trim() !== nr) throw new Error('Der Eintrag wurde nicht gefunden. Bitte die Excel neu laden.');
+}
+
+function updateEntry(wb, row, alteNr, e) {
+  checkRow(wb, row, alteNr);
+  if (duplicate(wb, e.nr, row)) throw new Error(`Die Nummer ${e.nr} gibt es schon.`);
+  writeRow(wb, row, e);
+  if (e.nr !== alteNr) replaceSelected(wb, alteNr, e.nr);
+  return row;
+}
+
+// Eintrag entfernen und die folgenden Zeilen nachruecken, damit keine Luecke bleibt
+function deleteEntry(wb, row, nr) {
+  checkRow(wb, row, nr);
+  const last = Math.max(...entries(wb).map((e) => e.row));
+  const inputs = ['A', 'B', 'C', 'D', 'E', 'G', 'I', 'K', 'L', 'R', 'S', 'T', 'U', 'V', 'W'];
+  for (let r = row; r <= last; r++) {
+    for (const c of inputs) {
+      const from = r < last ? wb.cell(OV, c + (r + 1)) : null;
+      if (!from && !wb.cell(OV, c + r)) continue;
+      const to = wb.ensure(OV, c + r);
+      to.removeAttribute('t'); while (to.firstChild) to.firstChild.remove();
+      if (!from) continue;
+      ['s', 't'].forEach((n) => from.hasAttribute(n) && to.setAttribute(n, from.getAttribute(n)));
+      [...from.childNodes].forEach((x) => to.appendChild(x.cloneNode(true)));
+    }
+    calcRow(wb, r);
+  }
+  wb.dirty.add(wb.sheets[OV]);
+  replaceSelected(wb, nr, '');
 }
 
 function invoiceTitle(nrs) {
