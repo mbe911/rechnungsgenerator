@@ -88,7 +88,7 @@ async function start() {
   screen(`<div class="hero"><img src="icon-512.png" alt=""><h1>Rechnungsgenerator</h1></div>
     <button class="status" id="status"></button>
     ${last && last.unsaved ? '<div class="card"><b>⚠️ Noch nicht in iCloud gesichert</b><div class="chips"><button class="chip on" id="save">Excel sichern</button></div></div>' : ''}
-    <div class="card">${menu.map(([i, t, u], n) => `<button class="menu" data-m="${n}"><span class="ico">${i}</span><span class="x"><b>${t}</b><small>${u}</small></span><span class="chev">›</span></button>`).join('')}</div><p class="hint c">Version 26.12.25.5</p>`);
+    <div class="card">${menu.map(([i, t, u], n) => `<button class="menu" data-m="${n}"><span class="ico">${i}</span><span class="x"><b>${t}</b><small>${u}</small></span><span class="chev">›</span></button>`).join('')}</div><p class="hint c">Version 26.12.25.6 by Marvin Behrendt</p>`);
   main.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => Promise.resolve(menu[b.dataset.m][3]()).catch((e) => alert(e.message))));
   if (last && last.unsaved) $('#save').onclick = async () => { S.name = last.name; S.xlsx = last.blob; if (await saveExcel()) start(); };
   paintStatus = () => {
