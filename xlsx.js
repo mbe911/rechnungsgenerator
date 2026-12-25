@@ -105,14 +105,23 @@ class Workbook {
     if (t === 'str') return v.textContent;
     return v.textContent === '' ? '' : Number(v.textContent);
   }
+  // Format einer leeren Zelle: von der Zeile, sonst von der Spalte (Excel legt leere Zellen oft nicht an)
+  inherit(name, c, ref) {
+    if (c.hasAttribute('s')) return c;
+    const row = c.parentNode, n = colNum(ref);
+    const col = [...this.sheet(name).getElementsByTagNameNS(NS, 'col')].find((x) => +x.getAttribute('min') <= n && n <= +x.getAttribute('max'));
+    const style = row.getAttribute('customFormat') === '1' ? row.getAttribute('s') : col && col.getAttribute('style');
+    if (style) c.setAttribute('s', style);
+    return c;
+  }
   ensure(name, ref) {
     let c = this.cell(name, ref);
-    if (c) return c;
+    if (c) return this.inherit(name, c, ref);
     const row = this.rowEl(name, +ref.match(/\d+$/)[0]);
     row.removeAttribute('spans');
     c = this.sheet(name).createElementNS(NS, 'c'); c.setAttribute('r', ref);
     row.insertBefore(c, kids(row, 'c').find((x) => colNum(x.getAttribute('r')) > colNum(ref)) || null);
-    return c;
+    return this.inherit(name, c, ref);
   }
   // Wert schreiben (Zahl, Text oder null = leeren). Format der Zelle bleibt.
   set(name, ref, value) {
@@ -145,8 +154,14 @@ class Workbook {
     if (!calc) { calc = main.createElementNS(NS, 'calcPr'); main.documentElement.appendChild(calc); }
     calc.setAttribute('fullCalcOnLoad', '1'); // Excel rechnet beim Oeffnen alles neu
     this.dirty.add('xl/workbook.xml');
+    // Die Rechenkette passt nach Aenderungen nicht mehr (Excel meldet sonst "repariert"); Excel baut sie neu auf
+    for (const [path, tag, attr] of [['xl/_rels/workbook.xml.rels', 'Relationship', 'Target'], ['[Content_Types].xml', 'Override', 'PartName']]) {
+      const x = await this.doc(path);
+      for (const el of [...x.getElementsByTagName(tag)]) if (el.getAttribute(attr).endsWith('calcChain.xml')) { el.remove(); this.dirty.add(path); }
+    }
     const out = [];
     for (const f of this.files) {
+      if (f.name === 'xl/calcChain.xml') continue;
       if (!this.dirty.has(f.name)) { out.push(f); continue; }
       let xml = new XMLSerializer().serializeToString(this.docs[f.name]);
       if (!xml.startsWith('<?xml')) xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' + xml;

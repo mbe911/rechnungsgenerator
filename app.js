@@ -89,7 +89,7 @@ async function start() {
     <button class="reload" id="update" aria-label="App aktualisieren"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M19.5 3v4h-4"/></svg></button>
     <button class="status" id="status"></button>
     ${last && last.unsaved ? '<div class="card"><b>⚠️ Noch nicht in iCloud gesichert</b><div class="chips"><button class="chip on" id="save">Excel sichern</button><button class="chip" id="drop" style="color:var(--danger)">Excel verwerfen</button></div></div>' : ''}
-    <div class="card">${menu.map(([i, t, u], n) => `<button class="menu" data-m="${n}"><span class="ico">${i}</span><span class="x"><b>${t}</b><small>${u}</small></span><span class="chev">›</span></button>`).join('')}</div><p class="hint c">Version 26.12.25.7 by Marvin Behrendt</p>`);
+    <div class="card">${menu.map(([i, t, u], n) => `<button class="menu" data-m="${n}"><span class="ico">${i}</span><span class="x"><b>${t}</b><small>${u}</small></span><span class="chev">›</span></button>`).join('')}</div><p class="hint c">Version 26.12.25.8 by Marvin Behrendt</p>`);
   main.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => Promise.resolve(menu[b.dataset.m][3]()).catch((e) => alert(e.message))));
   if (last && last.unsaved) {
     $('#save').onclick = async () => { S.name = last.name; S.xlsx = last.blob; if (await saveExcel()) start(); };
