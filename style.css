@@ -36,3 +36,8 @@ select{width:100%;margin-top:9px;border:0;background:var(--field);border-radius:
 .menu .x{flex:1;font-size:16px}.menu small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.menu .a{font-size:14px;font-weight:600}.chev{color:var(--faint);font-size:22px}
 .ico{width:36px;height:36px;border-radius:11px;background:var(--soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:19px;flex:none}
 .nav.del{color:var(--danger);display:block;margin:14px auto}
+
+.status{display:flex;width:100%;align-items:center;gap:12px;text-align:left;background:var(--card);border:2px solid;border-radius:18px;padding:13px 16px;margin-bottom:10px}
+.status .x{flex:1}.status small{display:block;font-size:12px;margin-top:2px}.status .turn{font-size:22px}
+.status.ok-box{border-color:var(--okfg)}.status.ok-box small,.status.ok-box .turn{color:var(--okfg)}
+.status.old-box{border-color:var(--danger)}.status.old-box small,.status.old-box .turn{color:var(--danger)}

@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const main = $('#main'), bar = $('#bar');
 const h = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const S = { wb: null, name: '', xlsx: null, unsaved: false, form: null, sel: new Set() };
+const S = { wb: null, name: '', xlsx: null, unsaved: false, loadedAt: 0, form: null, sel: new Set() };
 const inputDate = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 const inputTime = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 
@@ -22,7 +22,7 @@ function store(mode, fn) {
     open.onsuccess = () => { const tx = open.result.transaction('f', mode), req = fn(tx.objectStore('f')); tx.oncomplete = () => ok(req.result); tx.onerror = () => fail(tx.error); };
   });
 }
-const remember = () => store('readwrite', (s) => s.put({ name: S.name, blob: S.xlsx, unsaved: S.unsaved }, 'last')).catch(() => {});
+const remember = () => store('readwrite', (s) => s.put({ name: S.name, blob: S.xlsx, unsaved: S.unsaved, loadedAt: S.loadedAt }, 'last')).catch(() => {});
 
 function screen(html, buttons = []) {
   main.innerHTML = html; bar.innerHTML = '';
@@ -48,12 +48,19 @@ async function saveFile(blob, name) {
 }
 async function saveExcel() {
   if (!(await saveFile(S.xlsx, S.name))) return false;
-  S.unsaved = false; await remember(); return true;
+  S.unsaved = false; S.loadedAt = Date.now(); await remember(); return true;
 }
 
-async function openBuffer(blob, name, unsaved) {
+// Geladene Excel gilt 10 Minuten als aktuell
+const MAX_AGE = 10 * 60e3;
+const isFresh = (last) => !!last && Date.now() - (last.loadedAt || 0) < MAX_AGE;
+let paintStatus = () => {};
+setInterval(() => paintStatus(), 10000);
+document.addEventListener('visibilitychange', () => paintStatus());
+
+async function openBuffer(blob, name, unsaved, loadedAt = Date.now()) {
   S.wb = await Workbook.load(await blob.arrayBuffer());
-  S.name = name; S.xlsx = blob; S.unsaved = unsaved; S.form = null; S.sel.clear();
+  S.name = name; S.xlsx = blob; S.unsaved = unsaved; S.loadedAt = loadedAt; S.form = null; S.sel.clear();
   await remember();
 }
 
@@ -67,10 +74,10 @@ async function start() {
     try { await openBuffer(f, f.name, false); next(); } catch (e) { alert(e.message); }
   };
   const pick = (fn) => { next = fn; $('#file').click(); };
-  // Immer die aktuelle Datei aus iCloud; nur bei ungesicherten Aenderungen die gemerkte
+  // Aktuelle (oder noch nicht gesicherte) Daten wiederverwenden, sonst neu aus iCloud holen
   const withExcel = async (fn) => {
-    if (!(last && last.unsaved)) return pick(fn);
-    await openBuffer(last.blob, last.name, true); fn();
+    if (!(last && (last.unsaved || isFresh(last)))) return pick(fn);
+    await openBuffer(last.blob, last.name, last.unsaved, last.loadedAt || 0); fn();
   };
   const menu = [
     ['＋', 'Neuer Eintrag', 'Einsatz erfassen', () => withExcel(newEntry)],
@@ -79,13 +86,23 @@ async function start() {
     ['▤', 'Rechnungen einsehen', count ? `${count} gespeicherte PDF` : 'Noch keine PDF gespeichert', listPdfs],
   ];
   screen(`<div class="hero"><img src="icon-512.png" alt=""><h1>Rechnungsgenerator</h1></div>
-    ${last && last.unsaved ? '<div class="card"><b>⚠️ Noch nicht in iCloud gesichert</b><div class="chips"><button class="chip on" id="save">Excel sichern</button><button class="chip" id="reload">Verwerfen und neu laden</button></div></div>' : ''}
+    <button class="status" id="status"></button>
+    ${last && last.unsaved ? '<div class="card"><b>⚠️ Noch nicht in iCloud gesichert</b><div class="chips"><button class="chip on" id="save">Excel sichern</button></div></div>' : ''}
     <div class="card">${menu.map(([i, t, u], n) => `<button class="menu" data-m="${n}"><span class="ico">${i}</span><span class="x"><b>${t}</b><small>${u}</small></span><span class="chev">›</span></button>`).join('')}</div>`);
   main.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => Promise.resolve(menu[b.dataset.m][3]()).catch((e) => alert(e.message))));
-  if (last && last.unsaved) {
-    $('#save').onclick = async () => { S.name = last.name; S.xlsx = last.blob; if (await saveExcel()) start(); };
-    $('#reload').onclick = () => { if (confirm('Die ungesicherten Änderungen gehen verloren. Excel neu aus iCloud laden?')) pick(start); };
-  }
+  if (last && last.unsaved) $('#save').onclick = async () => { S.name = last.name; S.xlsx = last.blob; if (await saveExcel()) start(); };
+  paintStatus = () => {
+    const box = $('#status');
+    if (!box) return;
+    const fresh = isFresh(last), at = last && last.loadedAt ? `${inputTime(new Date(last.loadedAt))} Uhr` : '';
+    box.className = 'status ' + (fresh ? 'ok-box' : 'old-box');
+    box.innerHTML = `<span class="x"><b>Datenabruf iCloud</b><small>${fresh ? `Aktuell · Stand ${at}` : at ? `Veraltet · Stand ${at} · antippen` : 'Noch nicht geladen · antippen'}</small></span><span class="turn">↻</span>`;
+  };
+  paintStatus();
+  $('#status').onclick = () => {
+    if (last && last.unsaved && !confirm('Die noch nicht gesicherten Änderungen gehen verloren. Excel neu aus iCloud laden?')) return;
+    pick(start);
+  };
 }
 
 // ---------- Eintraege bearbeiten / loeschen ----------
