@@ -41,3 +41,4 @@ select{width:100%;margin-top:9px;border:0;background:var(--field);border-radius:
 .status .x{flex:1}.status small{display:block;font-size:12px;margin-top:2px}.status .turn{font-size:22px}
 .status.ok-box{border-color:var(--okfg)}.status.ok-box small,.status.ok-box .turn{color:var(--okfg)}
 .status.old-box{border-color:var(--danger)}.status.old-box small,.status.old-box .turn{color:var(--danger)}
+.reload{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:16px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:var(--card);color:var(--fg)}
